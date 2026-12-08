@@ -186,7 +186,9 @@ export default class PenRequestV2 {
         bf.PutShort(2).Put(stype).Put(0x00);
         break;
       case SettingType.InitDisk:
-        bf.PutShort(5).Put(stype).PutInt(0x4f1c0b42);
+        // The value is the magic number 0x4F1C0B in bits [31:8] plus a command in bits [7:0].
+        // Command 0x00 is "Disk format" (protocol 2.15+). The 0x42 sent before is not a defined command.
+        bf.PutShort(5).Put(stype).PutInt(0x4f1c0b00);
         break;
       default:
         NLog.log("undefined setting type");

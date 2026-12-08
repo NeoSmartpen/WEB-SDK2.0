@@ -86,22 +86,61 @@ const point72ToNcode = (p: number) => {
  *
  * @param pageInfo - Target page information (`{ section, owner, book, page }`).
  */
-const setNprojInPuiController = async (url: string | null | undefined, pageInfo: PageInfo) => {
-  let nprojUrl = url;
-  if (!nprojUrl) {
-    try {
-      const sobStr = `${pageInfo.section}_${pageInfo.owner}_${pageInfo.book}.nproj`;
-    
-      const storage = getStorage(getFirebaseApp());
-    
-      nprojUrl = await getDownloadURL(ref(storage, `nproj/${sobStr}`));
-    } catch (err) {
-      NLog.log(err);
-      throw err;
-    }
+/**
+ * nproj cache.
+ * setNprojInPuiController and extractMarginInfo both need the same notebook nproj
+ * on every page change. Resolve the download URL and fetch the XML once per notebook
+ * (or per explicit url) and share it.
+ */
+const NPROJ_CACHE_LIMIT = 10;
+const nprojXmlCache = new Map<string, Promise<string>>();
+
+const looksLikeXml = (s: string) => s.trim().startsWith("<");
+
+const loadNprojXml = (url: string | null | undefined, pageInfo: PageInfo): Promise<string> => {
+  if (url && looksLikeXml(url)) return Promise.resolve(url);
+
+  const sobStr = `${pageInfo.section}_${pageInfo.owner}_${pageInfo.book}.nproj`;
+  const key = url || `nproj/${sobStr}`;
+
+  const cached = nprojXmlCache.get(key);
+  if (cached) {
+    nprojXmlCache.delete(key);
+    nprojXmlCache.set(key, cached);
+    return cached;
   }
-  NLog.log("[NoteServer] In the PUIController, set nporj at the following url => " + nprojUrl);
-  PUIController.getInstance().fetchOnlyPageSymbols(nprojUrl, pageInfo);
+
+  const loading = (async () => {
+    let nprojUrl = url;
+    if (!nprojUrl) {
+      const storage = getStorage(getFirebaseApp());
+      nprojUrl = await getDownloadURL(ref(storage, `nproj/${sobStr}`));
+    }
+    NLog.log("[NoteServer] Load nproj from the following url => " + nprojUrl);
+    const res = await fetch(nprojUrl);
+    if (!res.ok) throw new Error(`[NoteServer] nproj download failed: ${res.status}`);
+    return res.text();
+  })();
+
+  nprojXmlCache.set(key, loading);
+  loading.catch(() => nprojXmlCache.delete(key));
+
+  while (nprojXmlCache.size > NPROJ_CACHE_LIMIT) {
+    nprojXmlCache.delete(nprojXmlCache.keys().next().value as string);
+  }
+  return loading;
+};
+
+const setNprojInPuiController = async (url: string | null | undefined, pageInfo: PageInfo) => {
+  let nprojXml: string;
+  try {
+    nprojXml = await loadNprojXml(url, pageInfo);
+  } catch (err) {
+    NLog.log(err);
+    throw err;
+  }
+  // PUIController accepts raw XML as well as a URL
+  PUIController.getInstance().fetchOnlyPageSymbols(nprojXml, pageInfo);
 };
 
 /**
@@ -109,25 +148,10 @@ const setNprojInPuiController = async (url: string | null | undefined, pageInfo:
  * -> define X(min/max), Y(min,max)
  */
 const extractMarginInfo = async (url: string | null, pageInfo: PageInfo) => {
-  const sobStr = `${pageInfo.section}_${pageInfo.owner}_${pageInfo.book}.nproj`;
   const page = pageInfo.page;
-  
-  let nprojUrl = url;
-  if (!nprojUrl) {
-    try {
-      const storage = getStorage(getFirebaseApp());
-    
-      nprojUrl = await getDownloadURL(ref(storage, `nproj/${sobStr}`));
-    } catch (err) {
-      NLog.log(err);
-      throw err;
-    }
-  }
-  NLog.log("[NoteServer] Get the page margin from the following url => " + nprojUrl);
 
   try {
-    const res = await fetch(nprojUrl);
-    const nprojXml = await res.text();
+    const nprojXml = await loadNprojXml(url, pageInfo);
     const parser = new DOMParser();
     const doc = parser.parseFromString(nprojXml, "text/xml");
 
@@ -178,35 +202,74 @@ const extractMarginInfo = async (url: string | null, pageInfo: PageInfo) => {
 
 
 /**
+ * Note image cache.
+ * The server stores one zip per notebook (all pages, several MB). Download each
+ * notebook zip once and keep it, so moving between pages of the same notebook
+ * does not download the whole zip again. Only the most recent notebooks are kept.
+ */
+const NOTE_ZIP_CACHE_LIMIT = 3;
+const noteZipCache = new Map<string, Promise<JSZip>>();
+const pageImageUrlCache = new Map<string, string>();
+
+const loadNoteZip = (sobStr: string): Promise<JSZip> => {
+  const cached = noteZipCache.get(sobStr);
+  if (cached) {
+    // refresh LRU order
+    noteZipCache.delete(sobStr);
+    noteZipCache.set(sobStr, cached);
+    return cached;
+  }
+
+  const loading = (async () => {
+    const storage = getStorage(getFirebaseApp());
+    const url = await getDownloadURL(ref(storage, `png/${sobStr}`));
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`[NoteServer] note image download failed: ${res.status}`);
+    return new JSZip().loadAsync(await res.blob());
+  })();
+
+  noteZipCache.set(sobStr, loading);
+  // do not keep failed downloads
+  loading.catch(() => noteZipCache.delete(sobStr));
+
+  while (noteZipCache.size > NOTE_ZIP_CACHE_LIMIT) {
+    const oldest = noteZipCache.keys().next().value as string;
+    noteZipCache.delete(oldest);
+    pageImageUrlCache.forEach((blobUrl, key) => {
+      if (key.startsWith(`${oldest}#`)) {
+        URL.revokeObjectURL(blobUrl);
+        pageImageUrlCache.delete(key);
+      }
+    });
+  }
+  return loading;
+};
+
+/**
  * GET note image function
  */
 const getNoteImage = async (pageInfo: PageInfo, setImageBlobUrl: any) => {
   const sobStr = `/${pageInfo.section}_${pageInfo.owner}_${pageInfo.book}.zip`;
   const page = pageInfo.page;
+  const pageKey = `${sobStr}#${page}`;
 
-  const storage = getStorage(getFirebaseApp());
+  const cachedUrl = pageImageUrlCache.get(pageKey);
+  if (cachedUrl) {
+    setImageBlobUrl(cachedUrl);
+    return;
+  }
 
-  const jszip = new JSZip();
-  await getDownloadURL(ref(storage, `png/${sobStr}`)).then(async (url) => {
-    const zipBlob = await fetch(url).then((res) => res.blob());
-    await jszip.loadAsync(zipBlob).then(async function (zip) {
-      const zipValues: any = await Object.values(zip.files);
-      const target = zipValues.filter((x: any) => {
-        let found = x.name.match(/(\d+)_(\d+)_(\d+)_(\d+)\.jpg/);
-        let pageNum = found[4] * 1;
-        if (pageNum === page) {
-          return true;
-        } else {
-          return false;
-        }
-      });
-
-      await target[0].async("blob").then(async function (imageBlob: any) {
-        const imageBlobUrl = await URL.createObjectURL(imageBlob);
-        setImageBlobUrl(imageBlobUrl);
-      });
-    });
+  const zip = await loadNoteZip(sobStr);
+  const target = Object.values(zip.files).find((x: any) => {
+    const found = x.name.match(/(\d+)_(\d+)_(\d+)_(\d+)\.jpg/);
+    return found ? found[4] * 1 === page : false;
   });
+  if (!target) return;
+
+  const imageBlob = await target.async("blob");
+  const imageBlobUrl = URL.createObjectURL(imageBlob);
+  pageImageUrlCache.set(pageKey, imageBlobUrl);
+  setImageBlobUrl(imageBlobUrl);
 };
 
 const api = {

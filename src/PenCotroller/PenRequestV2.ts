@@ -404,7 +404,7 @@ export default class PenRequestV2 {
    * @returns
    */
   ReqOfflineNoteList(section: number = 0, owner: number = 0) {
-    let pInfo = new Uint8Array([0xff, 0xff, 0xff, 0xff]);
+    let pInfo: Uint8Array = new Uint8Array([0xff, 0xff, 0xff, 0xff]);
 
     if (section > 0 && owner > 0) {
       pInfo = GetSectionOwnerByte(section, owner);
@@ -865,7 +865,7 @@ export default class PenRequestV2 {
    * @param {Uint8Array} data
    * @returns
    */
-  Compress = async (data: Uint8Array) => {
+  Compress = async (data: Uint8Array): Promise<Uint8Array> => {
     const input = new Uint8Array(data);
 
     try {

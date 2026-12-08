@@ -57,7 +57,7 @@ class Packet {
    * @param {(number | null)} arg
    * @returns
    */
-  GetBytes(arg: number | null) {
+  GetBytes(arg: number | null): Uint8Array {
     let size = 0;
     if (arg) {
       size = arg;

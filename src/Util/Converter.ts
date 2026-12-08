@@ -42,7 +42,7 @@ function byteArrayToInt(bytes: Uint8Array) {
  * @param {number} input
  * @returns
  */
-function intToByteArray(input: number) {
+function intToByteArray(input: number): Uint8Array {
   let arr = new Uint8Array(4);
   let dv = new DataView(arr.buffer);
   dv.setUint32(0, input, true);
@@ -65,7 +65,7 @@ function byteArrayToShort(bytes: Uint8Array) {
  * @param {number} input
  * @returns
  */
-function shortToByteArray(input: number) {
+function shortToByteArray(input: number): Uint8Array {
   let arr = new Uint8Array(2);
   let dv = new DataView(arr.buffer);
   dv.setUint16(0, input, true);
@@ -91,7 +91,7 @@ function byteArrayToLong(bytes: Uint8Array) {
  * @param {number} input
  * @returns
  */
-function longToByteArray(input: number) {
+function longToByteArray(input: number): Uint8Array {
   let long = input;
   var byteArray = [0, 0, 0, 0, 0, 0, 0, 0];
   for (var index = 0; index < byteArray.length; index++) {

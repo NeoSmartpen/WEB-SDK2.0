@@ -1,5 +1,9 @@
 {
   "compilerOptions": {
+    // TypeScript 6+ requires rootDir when emitting; ./src keeps the dist/index.js layout.
+    "rootDir": "./src",
+    // Only these type packages are loaded, so @types pulled in by dependencies (e.g. a newer @types/node) cannot break the build.
+    "types": ["web-bluetooth", "jest"],
     "target": "es2015",                          /* Specify ECMAScript target version: 'ES3' (default), 'ES5', 'ES2015', 'ES2016', 'ES2017', 'ES2018', 'ES2019', 'ES2020', or 'ESNEXT'. */
     "module": "commonjs",                     /* Specify module code generation: 'none', 'commonjs', 'amd', 'system', 'umd', 'es2015', 'es2020', or 'ESNext'. */
     "declaration": true,                   /* Generates corresponding '.d.ts' file. */

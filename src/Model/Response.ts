@@ -15,9 +15,17 @@ export function VersionInfo(packet: Packet) {
   const DeviceType = packet.GetShort();
   const MacAddress = toHexString(packet.GetBytes(6));
   const PressureSensorType = packet.GetByte();
-  const CompanyCode = packet.GetShort();
-  const ProductCode = packet.GetByte();
-  const ColorCode = packet.GetByte();
+
+  // Older firmware (e.g. protocol 2.18) ends the payload right after PressureSensorType,
+  // so these codes are optional and stay 0 when the pen does not send them.
+  let CompanyCode = 0;
+  let ProductCode = 0;
+  let ColorCode = 0;
+  if (packet.Data.length - packet.mIndex >= 4) {
+    CompanyCode = packet.GetShort();
+    ProductCode = packet.GetByte();
+    ColorCode = packet.GetByte();
+  }
 
   let IsSupportCompress = false;
   if (parseFloat(ProtocolVersion) >= parseFloat("2.22")) {

@@ -30,7 +30,9 @@ async function transformWithStream(
     throw new Error(`${mode === "compress" ? "CompressionStream" : "DecompressionStream"} is not available`);
   }
 
-  const stream = new Blob([data]).stream().pipeThrough(new StreamCtor(format));
+  // Since TypeScript 5.7 the Uint8Array type allows a SharedArrayBuffer backing, which BlobPart rejects.
+  // Callers always pass bytes backed by a regular ArrayBuffer.
+  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new StreamCtor(format));
   const buffer = await new Response(stream).arrayBuffer();
   return new Uint8Array(buffer);
 }

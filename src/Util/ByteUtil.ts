@@ -114,7 +114,7 @@ export default class ByteUtil {
    * @param {number} size
    * @returns
    */
-  GetBytes(size?: number) {
+  GetBytes(size?: number): Uint8Array {
     let length = 0;
     if (size) {
       length = size;
@@ -175,7 +175,7 @@ export default class ByteUtil {
    * @param {number} size
    * @returns
    */
-  GetBytesWithOffset(offset: number, size: number) {
+  GetBytesWithOffset(offset: number, size: number): Uint8Array {
     let packetSize = 0;
     if (offset + size > this.mBuffer.length) {
       packetSize = this.mBuffer.length - offset;
@@ -234,7 +234,7 @@ export default class ByteUtil {
    * Converts the internal buffer to a Uint8Array.
    * @returns {array}
    */
-  ToU8Array() {
+  ToU8Array(): Uint8Array {
     let u8 = new Uint8Array(this.mBuffer);
     return u8;
   }
@@ -271,7 +271,7 @@ export function toHexString(bytes: Uint8Array) {
  * @param {number} owner
  * @returns
  */
-export function GetSectionOwnerByte(section: number, owner: number) {
+export function GetSectionOwnerByte(section: number, owner: number): Uint8Array {
   let ownerByte = Converter.intToByteArray(owner);
   ownerByte[3] = section & 0xff;
   return ownerByte;

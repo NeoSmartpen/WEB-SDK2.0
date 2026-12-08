@@ -1,0 +1,26 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The job name (build) is a required status check in the master ruleset. If you rename it, update the ruleset too.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # package-lock.json is gitignored, so this checks that a fresh install still builds.
+      # --ignore-scripts keeps the prepare script from running the build a second time during install.
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: npm run build:webpack
+      - run: npm test

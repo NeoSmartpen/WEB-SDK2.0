@@ -744,4 +744,18 @@ Release Note
 -----
 ### Updates
 - **Fix** - 펌웨어 업데이트 시 모든 디바이스는 압축 없이 하도록 수정
+
+**2026. 12. 09.** (WONHO, ver.0.8.1)
+-----
+### New Features
+- **PenHelper** - `getPenByMacAddress`, 펜별 연결 상태 확인 함수 추가, 콜백 타입 정의와 `DotTypes` 등 공개 타입 export
+- **PenController** - `SetFscSensitivity` 추가
+- **NoteServer** - `NoteServer.configureFirebase(...)` 로 Firebase 설정을 넘길 수 있도록 추가, 노트 zip·nproj 캐시
+### Updates
+- **Fix** - 0.8.0 에서 빠졌던 기본 Firebase 설정을 다시 넣어 노트 배경 이미지가 표시되도록 수정
+- **Fix** - 디스크 초기화 요청 값을 디스크 포맷 명령(0x4F1C0B00)으로 수정
+- **Fix** - 회사·제품·색상 코드가 없는 VersionInfo 응답 처리
+- **Fix** - 연결 시 블루투스 서비스 중복 등록 방지, Dot 필드 정규화, webpack 빌드 수정
+- **Dependency** - TypeScript 6.0, jest 30, firebase·xml2js 보안 업데이트
+- **License** - GPL v3 와 상용 라이선스 이중 라이선스로 변경
 </details>

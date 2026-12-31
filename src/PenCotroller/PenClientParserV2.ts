@@ -1017,6 +1017,9 @@ export default class PenClientParserV2 {
         this.mBuffer = new ByteUtil();
 
         this.IsEscape = false;
+      } else if (!this.mBuffer) {
+        // Bytes outside of a packet (the start of the packet was missed): wait for the next STX.
+        continue;
       } else if (buff[i] === CONST.PK_ETX) {
         // 패킷 끝
         let builder = new PacketBuilder();

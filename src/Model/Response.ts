@@ -91,6 +91,7 @@ export function SettingInfo(packet: Packet) {
     AutoShutdownTime: autoPowerOffTime,
     MaxForce: maxForce,
     Battery: batteryLeft,
+    IsCharging: (batteryLeft & 0x80) !== 0,
     UsedMem: usedStorage,
     UseOfflineData: useOffline,
     AutoPowerOn: autoPowerON,

@@ -80,7 +80,9 @@ type SettingInfo = {
   TimeStamp: number;
   AutoShutdownTime: number;
   MaxForce: number;
+  /** Battery level (%). The highest bit (0x80) is set while charging. */
   Battery: number;
+  IsCharging: boolean;
   UsedMem: number;
   UseOfflineData: boolean;
   AutoPowerOn: boolean;

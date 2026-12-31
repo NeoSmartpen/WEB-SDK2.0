@@ -244,6 +244,7 @@ handleMessage = (controller: any, type: any, args: any) => { ... }
 const [controller, setController] = useState();
 const [penVersionInfo, setPenVersionInfo] = useState();
 const [battery, setBattery] = useState();
+const [charging, setCharging] = useState();
 
 useEffect(() => {
   PenHelper.messageCallback = async (mac, type, args) => {
@@ -257,7 +258,8 @@ const messageProcess = (mac, type, args) => {
       const _controller = PenHelper.getPenByMacAddress(mac);
       if (!_controller) break;
       setController(_controller);  // 해당 펜의 controller를 등록해준다.
-      setBattery(args.Battery);  // 배터리 상태정보를 저장 -> 충전중일 때 128로 표시
+      setBattery(args.Battery);  // 배터리 상태정보를 저장 -> 충전중일 때 최상위 비트(0x80)가 켜져 128 이상으로 표시
+      setCharging(args.IsCharging);  // 충전 여부
       ...
     case PenMessageType.PEN_DISCONNECTED:  // 펜 연결해제시 모든 상태값 초기화
       setController(null);

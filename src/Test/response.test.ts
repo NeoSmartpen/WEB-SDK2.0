@@ -1,5 +1,5 @@
 import { PacketBuilder } from "../PenCotroller/Packet";
-import { VersionInfo } from "../Model/Response";
+import { SettingInfo, VersionInfo } from "../Model/Response";
 
 // VersionInfo payload captured from an NWP-F30 on protocol 2.18 (the bytes in controller.test.ts without the header and ETX).
 // It ends right after PressureSensorType, without company/product/color codes.
@@ -37,4 +37,15 @@ test("VersionInfo reads company/product/color codes when the pen sends them", ()
     ProductCode: 2,
     ColorCode: 3,
   });
+});
+
+test.each([
+  [77, false],
+  [0x80 | 77, true],
+  [0x80, true],
+])("SettingInfo reports charging from battery byte %i", (battery, charging) => {
+  const payload = [0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 20, 0, 84, 3, 1, 1, 1, 1, 0, battery, 1, 0];
+  const info = SettingInfo(new PacketBuilder().data(new Uint8Array(payload)).Build());
+  expect(info.Battery).toBe(battery);
+  expect(info.IsCharging).toBe(charging);
 });

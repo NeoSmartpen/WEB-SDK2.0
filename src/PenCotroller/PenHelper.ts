@@ -343,26 +343,35 @@ class PenHelper {
     controller.OnConnected();
 
     // Write Set
+    // The browser rejects a write while another GATT operation is in progress, so send one request at a time.
+    let queue: Promise<void> = Promise.resolve();
+    const send = async (data: Uint8Array) => {
+      if (!device.gatt?.connected) return;
+      await write.writeValue(data as unknown as BufferSource);
+      NLog.log("write success CMD: ", "0x" + data[1].toString(16), data[1]);
+    };
     controller.addWrite((data) => {
-      write
-        .writeValue(data as unknown as BufferSource)
-        .then(() => {
-          NLog.log("write success CMD: ", "0x" + data[1].toString(16), data[1]);
+      queue = queue
+        .then(() => send(data))
+        .catch(async (err: any) => {
+          NLog.log("write Error", err);
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          await send(data);
         })
         .catch((err: any) => {
-          NLog.log("write Error", err);
-          if (err instanceof DOMException) {
-            setTimeout(() => {
-              write.writeValue(data as unknown as BufferSource);
-            }, 500);
-          }
+          NLog.log("write retry Error", err);
         });
     });
 
     // Call back Event Set
     controller.addCallback(this.handleDot, this.handleMessage);
     // device Status Set
-    device.addEventListener("gattserverdisconnected", this.onDisconnected.bind(this, controller));
+    const onGattDisconnected = (event: Event) => {
+      // The next connection of the same device gets its own controller and handler.
+      device.removeEventListener("gattserverdisconnected", onGattDisconnected);
+      this.onDisconnected(controller, event);
+    };
+    device.addEventListener("gattserverdisconnected", onGattDisconnected);
 
     this.pens.push(controller);
     this.writecharacteristic = this.isAnyConnected();

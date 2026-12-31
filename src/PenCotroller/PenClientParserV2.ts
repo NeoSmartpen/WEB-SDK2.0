@@ -80,6 +80,9 @@ export default class PenClientParserV2 {
       mTotalOfflineStroke: -1,
       mReceivedOfflineStroke: 0,
       mTotalOfflineDataSize: -1,
+      // Packets are unzipped and delivered one after another.
+      queue: Promise.resolve(),
+      failed: false,
     };
 
     this.IsUploading = true;
@@ -99,6 +102,7 @@ export default class PenClientParserV2 {
 
     if (packet.Result > 0) {
       NLog.log("packet result failed", packet);
+      this.NotifyFailedRequest(cmd);
       return;
     }
 
@@ -253,6 +257,8 @@ export default class PenClientParserV2 {
           this.offline.mTotalOfflineStroke = packet.GetInt();
           this.offline.mReceivedOfflineStroke = 0;
           this.offline.mTotalOfflineDataSize = packet.GetInt();
+          this.offline.queue = Promise.resolve();
+          this.offline.failed = false;
 
           let offlineInfo = {
             isCompressed: packet.GetByte() === 1,
@@ -263,9 +269,6 @@ export default class PenClientParserV2 {
           if (this.offline.mTotalOfflineDataSize > 0) {
             this.penController.onMessage!(this.penController, PenMessageType.OFFLINE_DATA_SEND_START, null);
           } else {
-            this.penController.onMessage!(this.penController, PenMessageType.OFFLINE_DATA_SEND_FAILURE, null);
-          }
-          if (packet.Result !== 0x00) {
             this.penController.onMessage!(this.penController, PenMessageType.OFFLINE_DATA_SEND_FAILURE, null);
           }
         }
@@ -325,6 +328,27 @@ export default class PenClientParserV2 {
 
       default:
         NLog.log("ParsePacket: not implemented yet", packet);
+        break;
+    }
+  }
+
+  /**
+   * Reports a request that the pen answered with an error result.
+   * @param {number} cmd
+   */
+  NotifyFailedRequest(cmd: number) {
+    const notify = (type: number, args: any) => this.penController.onMessage!(this.penController, type, args);
+    switch (cmd) {
+      case CMD.OFFLINE_DATA_RESPONSE:
+        notify(PenMessageType.OFFLINE_DATA_SEND_FAILURE, null);
+        break;
+      case CMD.OFFLINE_DATA_DELETE_RESPONSE:
+        notify(PenMessageType.OFFLINE_DATA_DELETE_RESPONSE, { Result: false });
+        break;
+      case CMD.ONLINE_DATA_RESPONSE:
+        notify(PenMessageType.PEN_USING_NOTE_SET_RESULT, { Result: false });
+        break;
+      default:
         break;
     }
   }
@@ -860,32 +884,32 @@ export default class PenClientParserV2 {
       dataSize: data.length,
     };
     // NLog.log("offlineData info", offlineInfo);
-    if (isCompressed) {
-      let u8 = new Uint8Array(data);
-      unzipAsync(u8)
-        .then((unzipU8) => {
-          // NLog.log("Offline zip file received successfully");
-          this.ParseSDK2OfflinePenData(unzipU8, Paper);
-        })
-        .catch((err) => {
-          NLog.log("unzip error", err);
-        });
-    } else {
-      // NLog.log("not compressed Offline file received successfully");
-      let u8 = new Uint8Array(data);
-      this.ParseSDK2OfflinePenData(u8, Paper);
+    const u8 = new Uint8Array(data);
+    const offline = this.offline;
+    let percent = 100;
+
+    if (transPosition !== 2) {
+      offline.mReceivedOfflineStroke += strokeCount;
+      percent = (offline.mReceivedOfflineStroke * 100) / offline.mTotalOfflineStroke;
+      // Ask for the next packet right away; unzipping does not hold up the transfer.
+      this.ReqOfflineData2(packetid, true, false);
     }
 
-    if (transPosition === 2) {
-      // NLog.log("OFFLINE_DATA_RECEIVE_END");
-      this.penController.onMessage!(this.penController, PenMessageType.OFFLINE_DATA_SEND_STATUS, 100);
-    } else {
-      this.offline.mReceivedOfflineStroke += strokeCount;
-      // NLog.log("OFFLINE_DATA_RECEIVE", strokeCount, this.offline.mReceivedOfflineStroke);
-      this.ReqOfflineData2(packetid, true, false);
-      let percent = (this.offline.mReceivedOfflineStroke * 100) / this.offline.mTotalOfflineStroke;
-      this.penController.onMessage!(this.penController, PenMessageType.OFFLINE_DATA_SEND_STATUS, percent);
-    }
+    // Unzipping is asynchronous. Keep the packet order, and report the status (100 = finished) only after the strokes.
+    offline.queue = offline.queue.then(async () => {
+      try {
+        this.ParseSDK2OfflinePenData(isCompressed ? await unzipAsync(u8) : u8, Paper);
+      } catch (err) {
+        NLog.log("offline packet error", err);
+        offline.failed = true;
+      }
+
+      if (transPosition === 2 && offline.failed) {
+        this.penController.onMessage!(this.penController, PenMessageType.OFFLINE_DATA_SEND_FAILURE, null);
+      } else {
+        this.penController.onMessage!(this.penController, PenMessageType.OFFLINE_DATA_SEND_STATUS, percent);
+      }
+    });
   }
 
   /**

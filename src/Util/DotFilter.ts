@@ -15,12 +15,11 @@ export default class DotFilter {
 
   delta: number = 10;
 
-  dot1 = new Dot();
-  dot2 = new Dot();
-  makeDownDot = new Dot();
-  makeMoveDot = new Dot();
-  secondCheck = true;
-  thirdCheck = true;
+  // Moves that are not forwarded yet: dot1 is the previous one, dot2 the one waiting for its next neighbour.
+  dot1: Dot | null = null;
+  dot2: Dot | null = null;
+  // Whether the first move of the stroke has been forwarded.
+  started = false;
 
   listener: FilterProtocol;
 
@@ -43,95 +42,65 @@ export default class DotFilter {
     if (mdot.dotType == DotTypes.PEN_ERROR || mdot.dotType == DotTypes.PEN_INFO) {
       this.sendDot(mdot);
     } else if (mdot.dotType == DotTypes.PEN_DOWN) {
-      // Start Dot is put in the first dot.
-      this.dot1 = mdot;
+      // A pen-down carries no coordinates (-1, -1), so it must not take part in the coordinate checks.
+      this.reset();
       this.sendDot(mdot);
     } else if (mdot.dotType == DotTypes.PEN_MOVE) {
-      // Just put it in the middle of the first
-      if (this.secondCheck) {
+      if (!this.dot1) {
+        this.dot1 = mdot;
+        return;
+      }
+      if (!this.dot2) {
         this.dot2 = mdot;
-        this.secondCheck = false;
+        return;
       }
-      // Middle next Dot checks Middle validation check when first verification succeeds, and next Dot when failure
-      else if (this.thirdCheck) {
-        if (this.validateStartDot(this.dot1, this.dot2, mdot)) {
-          this.sendDot(this.dot1);
 
-          if (this.validateMiddleDot(this.dot1, this.dot2, mdot)) {
-            this.sendDot(this.dot2);
-            this.dot1 = this.dot2;
-            this.dot2 = mdot;
-          } else {
-            this.dot2 = mdot;
-          }
-        } else {
+      if (!this.started) {
+        this.started = this.validateStartDot(this.dot1, this.dot2, mdot);
+        if (!this.started) {
+          // The first move is noise: check the next one as the start of the stroke.
           this.dot1 = this.dot2;
           this.dot2 = mdot;
+          return;
         }
-
-        this.thirdCheck = false;
-      } else {
-        if (this.validateMiddleDot(this.dot1, this.dot2, mdot)) {
-          this.sendDot(this.dot2);
-          this.dot1 = this.dot2;
-          this.dot2 = mdot;
-        } else {
-          this.dot2 = mdot;
-        }
-      }
-    } else if (mdot.dotType == DotTypes.PEN_UP) {
-      var validateStartDotFlag = true;
-      var validateMiddleDotFlag = true;
-      //If only one dot is entered and only one Down 1, Move 1, End is entered
-      // (Even though only one dot is entered through A_DotData in CommProcessor, Move 1, End 1 data is passed to actual processDot through A_DotUpDownData.)
-      if (this.secondCheck) {
-        this.dot2 = this.dot1;
-      }
-      if (this.thirdCheck && this.dot1.dotType == DotTypes.PEN_DOWN) {
-        if (this.validateStartDot(this.dot1, this.dot2, mdot)) {
-          this.sendDot(this.dot1);
-        } else {
-          validateStartDotFlag = false;
-        }
+        this.sendDot(this.dot1);
       }
 
-      // Middle Dot Verification
       if (this.validateMiddleDot(this.dot1, this.dot2, mdot)) {
-        if (!validateStartDotFlag) {
-          this.makeDownDot = mdot;
-          this.makeDownDot.dotType = DotTypes.PEN_DOWN;
-          this.sendDot(this.makeDownDot);
-        }
-
         this.sendDot(this.dot2);
-      } else {
-        validateMiddleDotFlag = false;
+        this.dot1 = this.dot2;
+      }
+      this.dot2 = mdot;
+    } else if (mdot.dotType == DotTypes.PEN_UP) {
+      const { dot1, dot2 } = this;
+      let last: Dot | null = this.started ? dot1 : null;
+
+      // Short stroke (one or two moves): the first move is still waiting.
+      if (dot1 && !this.started && this.validateStartDot(dot1, dot2 ?? dot1, mdot)) {
+        this.sendDot(dot1);
+        last = dot1;
+      }
+      if (dot1 && dot2 && this.validateMiddleDot(dot1, dot2, mdot)) {
+        this.sendDot(dot2);
+        last = dot2;
       }
 
-      // Last Dot Verification
-      if (this.validateEndDot(this.dot1, this.dot2, mdot)) {
-        if (!validateStartDotFlag && !validateMiddleDotFlag) {
-          this.makeDownDot = mdot;
-          this.makeDownDot.dotType = DotTypes.PEN_DOWN;
-          this.sendDot(this.makeDownDot);
-        }
-        if (this.thirdCheck && !validateMiddleDotFlag) {
-          this.makeMoveDot = mdot;
-          this.makeMoveDot.dotType = DotTypes.PEN_MOVE;
-          this.sendDot(this.makeMoveDot);
-        }
+      // The pen-up must always be delivered. If its position is noise, end the stroke at the last forwarded move.
+      if (!last || this.validateEndDot(dot1, dot2 ?? dot1, mdot)) {
         this.sendDot(mdot);
       } else {
-        this.dot2.dotType = DotTypes.PEN_UP;
-        this.sendDot(this.dot2);
+        const up = last.Clone();
+        up.dotType = DotTypes.PEN_UP;
+        this.sendDot(up);
       }
-
-      // Dot and variable initialization
-      this.dot1 = new Dot();
-      this.dot2 = new Dot();
-      this.secondCheck = true;
-      this.thirdCheck = true;
+      this.reset();
     }
+  };
+
+  reset = () => {
+    this.dot1 = null;
+    this.dot2 = null;
+    this.started = false;
   };
 
   validateCode = (d: Dot) => {
